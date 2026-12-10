@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Companion tests</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; background: #fffaf3; color: #2b2118; }
+    .pass { color: #2f7a3f; } .fail { color: #b0523e; font-weight: 600; }
+    #summary { font-size: 18px; font-weight: 700; margin-bottom: 12px; }
+    #app { margin-top: 24px; padding: 12px; border: 1px dashed #d9c8b4; }
+  </style>
+</head>
+<body>
+<!-- Opens straight from disk (file://) in any browser. Exercises the real
+     companion/detect.js and companion/content.js with a fake extension API. -->
+<div id="summary">Running…</div>
+<ol id="out"></ol>
+<div id="app">
+  <form id="appForm" onsubmit="return false">
+    <input type="email" name="email"> <input type="file" name="resume">
+    <button type="button" id="nextBtn">Next</button>
+    <button type="submit" id="submitBtn">Submit application</button>
+  </form>
+  <form id="searchForm" onsubmit="return false"><input name="q"><button type="submit" id="searchBtn">Search</button></form>
+</div>
+<script>
+  // Fake extension API, recording what content.js asks the background for.
+  window.sent = [];
+  window.chrome = { runtime: { lastError: null, sendMessage(msg, cb) {
+    sent.push(msg);
+    const reply = msg.type === "detected" ? { job: { id: "j1", company: "Fastned", title: "Backend Engineer" }, ask: true }
+                : msg.type === "getSubmit" ? { submitAt: null, networkAt: null } : { ok: true };
+    setTimeout(() => cb && cb(reply), 0);
+  } } };
+</script>
+<script src="../detect.js"></script>
+<script>
+(async function () {
+  const D = globalThis.JobCacheDetect;
+  const results = [];
+  const check = (name, got, want) => results.push({ name, ok: JSON.stringify(got) === JSON.stringify(want), got, want });
+  const doc = (html) => new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  const loc = (url) => new URL(url);
+  // DOMParser documents have no layout, so innerText is unavailable: mirror textContent.
+  const withText = (d) => { Object.defineProperty(d.body, "innerText", { get() { return d.body.textContent; } }); return d; };
+  const now = Date.now(), fresh = now - 30 * 1000, stale = now - 11 * 60 * 1000;
+
+  // Real page shapes (checked on live postings).
+  const leverThanks = withText(doc('<h2>AI Software Engineer</h2><h3 data-qa="msg-submit-success">Application submitted!</h3>'));
+  const leverApply = withText(doc('<form id="application-form" method="POST"><input type="email"><button type="submit">Submit application</button></form>'));
+  const ghConfirm = withText(doc("<h1>Thank you for applying.</h1><p>Your application has been received.</p>"));
+  const ashbyDone = withText(doc("<p>Your application was successfully submitted. We'll contact you if there are next steps.</p>"));
+  const ashbyForm = withText(doc("<h1>Forward Deployed Engineer</h1><button>Submit Application</button>"));
+  const generic = withText(doc("<h2>Thank you for applying!</h2>"));
+  const genericFr = withText(doc("<h2>Merci pour votre candidature</h2>"));
+
+  const L = "https://jobs.lever.co/agicap/8f6a3de6-0956-4a7d-8f0a-ddf363b5b153";
+  check("Lever: submit then /thanks -> auto", D.decide(loc(L + "/thanks"), leverThanks, { submitAt: fresh, now }), { mode: "auto", signal: "lever-confirmed" });
+  check("Lever: /thanks opened directly -> ask", D.decide(loc(L + "/thanks"), leverThanks, { now }), { mode: "ask", signal: "lever-confirmation-only" });
+  check("Lever: stale submit -> ask", D.decide(loc(L + "/thanks"), leverThanks, { submitAt: stale, now }), { mode: "ask", signal: "lever-confirmation-only" });
+  check("Lever: apply page after click -> nothing", D.decide(loc(L + "/apply"), leverApply, { submitAt: fresh, now }), null);
+
+  const G = "https://job-boards.greenhouse.io/deliveroo/jobs/8269001";
+  check("Greenhouse: submit then /confirmation -> auto", D.decide(loc(G + "/confirmation"), ghConfirm, { submitAt: fresh, now }), { mode: "auto", signal: "greenhouse-confirmed" });
+  check("Greenhouse: thank-you text off the confirmation path -> nothing", D.decide(loc(G), ghConfirm, { submitAt: fresh, now }), null);
+
+  const A = "https://jobs.ashbyhq.com/stratos/54cd6ce1-4c11-47e8-9740-3f338546b9a4/application";
+  check("Ashby: submit response + success text -> auto", D.decide(loc(A), ashbyDone, { networkAt: fresh, now }), { mode: "auto", signal: "ashby-confirmed" });
+  check("Ashby: success text after a click only -> ask", D.decide(loc(A), ashbyDone, { submitAt: fresh, now }), { mode: "ask", signal: "ashby-confirmation-only" });
+  check("Ashby: submit response but no success text -> nothing", D.decide(loc(A), ashbyForm, { networkAt: fresh, now }), null);
+
+  check("Other site: submit then thank-you -> ask", D.decide(loc("https://fastned.recruitee.com/o/backend-engineer/c/new"), generic, { submitAt: fresh, now }), { mode: "ask", signal: "generic-thank-you" });
+  check("Other site, French: submit then merci -> ask", D.decide(loc("https://rgi-group.factorial.com/apply/x"), genericFr, { submitAt: fresh, now }), { mode: "ask", signal: "generic-thank-you" });
+  check("Other site: thank-you with no submit -> nothing", D.decide(loc("https://fastned.recruitee.com/o/backend-engineer"), generic, { now }), null);
+
+  check("Ashby op: SubmitSingleApplicationFormAction counts", D.isAshbySubmitUrl("https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiSubmitSingleApplicationFormAction"), true);
+  check("Ashby op: SubmitApplicationFormAction counts", D.isAshbySubmitUrl("/api/non-user-graphql?op=ApiSubmitApplicationFormAction&x=1"), true);
+  check("Ashby op: page-load ApiJobPosting ignored", D.isAshbySubmitUrl("/api/non-user-graphql?op=ApiJobPosting"), false);
+  check("Ashby op: texting consent ignored", D.isAshbySubmitUrl("/api/non-user-graphql?op=ApiSubmitCandidateTextingConsent"), false);
+  check("Ashby op: survey submit ignored", D.isAshbySubmitUrl("/api/non-user-graphql?op=ApiSubmitSurveyFormAction"), false);
+
+  check("Control: Submit application in an application form", D.isSubmitControl(document.getElementById("submitBtn")), true);
+  check("Control: Next button is not a submit", D.isSubmitControl(document.getElementById("nextBtn")), false);
+  check("Control: search form submit is not an application", D.isSubmitControl(document.getElementById("searchBtn")), false);
+  check("Control: random text is not a submit", D.isSubmitControl(document.getElementById("summary")), false);
+
+  // End to end with the real content.js: a generic site, click Submit, then the
+  // page shows a thank-you -> content.js reports "ask" and shows its banner.
+  await new Promise((r) => { const s = document.createElement("script"); s.src = "../content.js"; s.onload = r; document.body.appendChild(s); });
+  await new Promise((r) => setTimeout(r, 50));
+  document.getElementById("nextBtn").click();
+  await new Promise((r) => setTimeout(r, 600));
+  check("Flow: clicking Next records nothing", sent.filter((m) => m.type === "noteSubmit").length, 0);
+  document.getElementById("submitBtn").click();
+  await new Promise((r) => setTimeout(r, 100));
+  check("Flow: clicking Submit records a submit", sent.filter((m) => m.type === "noteSubmit").map((m) => m.kind), ["click"]);
+  await new Promise((r) => setTimeout(r, 600));
+  check("Flow: no confirmation yet -> nothing reported", sent.some((m) => m.type === "detected"), false);
+  const h = document.createElement("h2"); h.textContent = "Thank you for applying!"; document.getElementById("app").appendChild(h);
+  await new Promise((r) => setTimeout(r, 900));
+  const det = sent.find((m) => m.type === "detected");
+  check("Flow: thank-you after submit -> asks (generic site)", det && { mode: det.mode, signal: det.signal }, { mode: "ask", signal: "generic-thank-you" });
+  check("Flow: prompt banner shown", !!document.querySelector("[data-job-cache-companion]"), true);
+  const h2 = document.createElement("p"); h2.textContent = "more changes"; document.getElementById("app").appendChild(h2);
+  await new Promise((r) => setTimeout(r, 900));
+  check("Flow: reports only once", sent.filter((m) => m.type === "detected").length, 1);
+
+  // The Ashby page hook, over a fake fetch: only a clean submit response reports.
+  const answers = { "op=ApiJobPosting": { data: {} }, "op=ApiSubmitCandidateTextingConsent": { data: {} },
+                    "op=ApiSubmitSingleApplicationFormAction&bad=1": { errors: [{ message: "Missing resume" }] },
+                    "op=ApiSubmitSingleApplicationFormAction": { data: { ok: true } } };
+  window.fetch = async (url) => {
+    const key = Object.keys(answers).find((k) => String(url).endsWith(k));
+    return new Response(JSON.stringify(answers[key] || {}), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const reports = [];
+  window.addEventListener("message", (e) => { if (e.data && e.data.type === "ashby-application-submitted") reports.push(e.data); });
+  await new Promise((r) => { const s = document.createElement("script"); s.src = "../ashby-hook.js"; s.onload = r; document.body.appendChild(s); });
+  const base = "/api/non-user-graphql?";
+  await fetch(base + "op=ApiJobPosting"); await fetch(base + "op=ApiSubmitCandidateTextingConsent");
+  await fetch(base + "op=ApiSubmitSingleApplicationFormAction&bad=1");
+  await new Promise((r) => setTimeout(r, 100));
+  check("Ashby hook: page load, consent and failed submit report nothing", reports.length, 0);
+  await fetch(base + "op=ApiSubmitSingleApplicationFormAction");
+  await new Promise((r) => setTimeout(r, 100));
+  check("Ashby hook: clean application submit reports once", reports.length, 1);
+
+  const failed = results.filter((r) => !r.ok);
+  document.getElementById("summary").textContent = failed.length ? `${failed.length} of ${results.length} FAILED` : `All ${results.length} passed`;
+  document.getElementById("summary").className = failed.length ? "fail" : "pass";
+  document.getElementById("out").innerHTML = results.map((r) =>
+    `<li class="${r.ok ? "pass" : "fail"}">${r.ok ? "✓" : "✗"} ${r.name}${r.ok ? "" : ` — got ${JSON.stringify(r.got)}, want ${JSON.stringify(r.want)}`}</li>`).join("");
+  window.__results = { total: results.length, failed: failed.map((r) => r.name) };
+})();
+</script>
+</body>
+</html>

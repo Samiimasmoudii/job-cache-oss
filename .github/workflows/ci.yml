@@ -1,0 +1,32 @@
+# Checks AGENTS.md's rule 1 (runs everywhere) by actually running everywhere.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Oldest supported and newest with wheels for every pin (PyYAML 6.0.2 has none for 3.14).
+        python: ["3.9", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt
+      - run: python -W error::ResourceWarning -m unittest discover -s backend/tests -t backend
+      - name: Launcher imports and finds its venv path on this OS (no install, no server)
+        run: python -c "import launch, sys; print(launch.venv_python()); sys.exit(0 if launch.MIN_PY == (3, 9) else 1)"
+      - name: No CRLF stored in the repo
+        if: runner.os == 'Linux'
+        run: |
+          if git ls-files --eol | grep 'i/crlf'; then echo "CRLF found"; exit 1; fi

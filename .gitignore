@@ -1,0 +1,25 @@
+# Everything under data/ is personal (DB, settings, tokens, private-terms.txt).
+/data/
+data/*.db
+# SQLite write-ahead log + shared memory (hold DB contents while the app runs)
+data/*.db-wal
+data/*.db-shm
+data/*.json
+queue/pending/*.json
+queue/done/*.md
+queue/questions/pending/*.json
+queue/questions/answered/*.md
+
+# Personal data — stays local, moved via the app's Export/Import, never committed.
+/cv/cv.md
+/preferences.md
+/applications/*/
+/applications/applications.csv
+__pycache__/
+*.pyc
+node_modules/
+frontend/dist/
+.venv/
+.env
+.DS_Store
+.venv.other-os-*/

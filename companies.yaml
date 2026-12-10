@@ -1,0 +1,179 @@
+# Target companies for the harvester.
+# Each entry: name, ats_type (greenhouse|lever|ashby|smartrecruiters|workable|workday), ats_slug, hq_city, is_startup
+# ats_slug is the company's identifier on that ATS (the {slug} in the board URL).
+# The starter list below is mostly European tech companies (they hire for design, marketing,
+# sales, support and more, not only engineering). Edit it freely: add the employers YOU
+# care about, delete the rest. Easy to grow — add one line.
+# Entries that stop resolving are skipped at harvest time and reported in the errors summary.
+#
+# Two kinds of sources:
+#   companies:  curated single-company ATS boards (one slug == one employer).
+#   sources:    keyless aggregators (Remotive, Arbeitnow, Jobicy, Himalayas, RemoteOK,
+#               The Muse) — each fans out to hundreds of employers in one call. This is
+#               the fast way to widen the search; the per-company list gives depth on
+#               the employers you specifically care about.
+
+companies:
+  # ---------------- Paris startups (AI / data / SaaS) ----------------
+  - { name: "Hugging Face",     ats_type: workable,       ats_slug: huggingface,    hq_city: Paris, is_startup: true }
+  - { name: "Dust",             ats_type: ashby,          ats_slug: dust,           hq_city: Paris, is_startup: true }
+  - { name: "PhotoRoom",        ats_type: ashby,          ats_slug: photoroom,      hq_city: Paris, is_startup: true }
+  - { name: "Poolside",         ats_type: ashby,          ats_slug: poolside,       hq_city: Paris, is_startup: true }
+  - { name: "Nabla",            ats_type: ashby,          ats_slug: nabla,          hq_city: Paris, is_startup: true }
+  - { name: "Pennylane",        ats_type: ashby,          ats_slug: pennylane,      hq_city: Paris, is_startup: true }
+  - { name: "Alan",             ats_type: ashby,          ats_slug: alan,           hq_city: Paris, is_startup: true }
+  - { name: "Sorare",           ats_type: ashby,          ats_slug: sorare,         hq_city: Paris, is_startup: true }
+  - { name: "Owkin",            ats_type: ashby,          ats_slug: owkin,          hq_city: Paris, is_startup: true }
+  - { name: "Sifflet",          ats_type: ashby,          ats_slug: sifflet,        hq_city: Paris, is_startup: true }
+  - { name: "Pigment",          ats_type: lever,          ats_slug: pigment,        hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Aircall",          ats_type: lever,          ats_slug: aircall,        hq_city: Paris, is_startup: true }
+  - { name: "Contentsquare",    ats_type: lever,          ats_slug: contentsquare,  hq_city: Paris, is_startup: true }
+  - { name: "Qonto",            ats_type: lever,          ats_slug: qonto,          hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Ledger",           ats_type: lever,          ats_slug: ledger,         hq_city: Paris, is_startup: true }
+  - { name: "360Learning",      ats_type: lever,          ats_slug: 360learning,    hq_city: Paris, is_startup: true }
+  - { name: "Swile",            ats_type: lever,          ats_slug: swile,          hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Doctolib",         ats_type: greenhouse,     ats_slug: doctolib,       hq_city: Paris, is_startup: true }
+  - { name: "Dataiku",          ats_type: greenhouse,     ats_slug: dataiku,        hq_city: Paris, is_startup: true }
+  - { name: "Mirakl",           ats_type: greenhouse,     ats_slug: mirakl,         hq_city: Paris, is_startup: true }
+
+  # ---------------- London ----------------
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Wayve",            ats_type: greenhouse,     ats_slug: wayve,          hq_city: London, is_startup: true }
+  - { name: "Synthesia",        ats_type: ashby,          ats_slug: synthesia,      hq_city: London, is_startup: true }
+  - { name: "ElevenLabs",       ats_type: ashby,          ats_slug: elevenlabs,     hq_city: London, is_startup: true }
+  - { name: "Monzo",            ats_type: greenhouse,     ats_slug: monzo,          hq_city: London, is_startup: true }
+  - { name: "Wise",             ats_type: smartrecruiters, ats_slug: Wise,          hq_city: London, is_startup: false }
+  - { name: "Cloudflare",       ats_type: greenhouse,     ats_slug: cloudflare,     hq_city: London, is_startup: false }
+
+  # ---------------- Brussels / Belgium ----------------
+  - { name: "Collibra",         ats_type: greenhouse,     ats_slug: collibra,       hq_city: Brussels, is_startup: true }
+
+  # ---------------- Geneva / Switzerland ----------------
+  - { name: "SonarSource",      ats_type: lever,          ats_slug: sonarsource,    hq_city: Geneva, is_startup: true }
+  - { name: "Nexthink",         ats_type: smartrecruiters, ats_slug: Nexthink,      hq_city: Geneva, is_startup: true }
+  - { name: "Proton",           ats_type: greenhouse,     ats_slug: proton,         hq_city: Geneva, is_startup: true }
+  - { name: "Scandit",          ats_type: greenhouse,     ats_slug: scandit,        hq_city: Geneva, is_startup: true }
+
+  # ---------------- Big AI / tech with EU offices (nice-to-have) ----------------
+  - { name: "Datadog",          ats_type: greenhouse,     ats_slug: datadog,        hq_city: Paris, is_startup: false }
+  - { name: "Stripe",           ats_type: greenhouse,     ats_slug: stripe,         hq_city: London, is_startup: false }
+  - { name: "Databricks",       ats_type: greenhouse,     ats_slug: databricks,     hq_city: London, is_startup: false }
+  - { name: "GitLab",           ats_type: greenhouse,     ats_slug: gitlab,         hq_city: London, is_startup: false }
+  - { name: "Elastic",          ats_type: greenhouse,     ats_slug: elastic,        hq_city: London, is_startup: false }
+  - { name: "Figma",            ats_type: greenhouse,     ats_slug: figma,          hq_city: London, is_startup: false }
+
+  # ---------------- More Paris / France startups ----------------
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Spendesk",         ats_type: lever,          ats_slug: spendesk,       hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "PayFit",           ats_type: lever,          ats_slug: payfit,         hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Shift Technology", ats_type: lever,          ats_slug: shift-technology, hq_city: Paris, is_startup: true }
+  - { name: "Younited",         ats_type: lever,          ats_slug: younited,       hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "iAdvize",          ats_type: lever,          ats_slug: iadvize,        hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Mangopay",         ats_type: lever,          ats_slug: mangopay,       hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Malt",             ats_type: greenhouse,     ats_slug: malt,           hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "ManoMano",         ats_type: greenhouse,     ats_slug: manomano,       hq_city: Paris, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Back Market",      ats_type: greenhouse,     ats_slug: backmarket,     hq_city: Paris, is_startup: true }
+  - { name: "Ivalua",           ats_type: greenhouse,     ats_slug: ivalua,         hq_city: Paris, is_startup: true }
+  - { name: "Believe",          ats_type: smartrecruiters, ats_slug: Believe,       hq_city: Paris, is_startup: true }
+  - { name: "Veepee",           ats_type: smartrecruiters, ats_slug: Veepee,        hq_city: Paris, is_startup: true }
+
+  # ---------------- More London / UK ----------------
+  - { name: "Revolut",          ats_type: smartrecruiters, ats_slug: Revolut,       hq_city: London, is_startup: true }
+  - { name: "GoCardless",       ats_type: greenhouse,     ats_slug: gocardless,     hq_city: London, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Improbable",       ats_type: greenhouse,     ats_slug: improbable,     hq_city: London, is_startup: true }
+  - { name: "Deliveroo",        ats_type: greenhouse,     ats_slug: deliveroo,      hq_city: London, is_startup: false }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Starling Bank",    ats_type: greenhouse,     ats_slug: starlingbank,   hq_city: London, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Snyk",             ats_type: greenhouse,     ats_slug: snyk,           hq_city: London, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Checkout.com",     ats_type: ashby,          ats_slug: checkout,       hq_city: London, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Onfido",           ats_type: greenhouse,     ats_slug: onfido,         hq_city: London, is_startup: true }
+
+  # ---------------- Amsterdam / Netherlands ----------------
+  - { name: "Adyen",            ats_type: greenhouse,     ats_slug: adyen,          hq_city: Amsterdam, is_startup: false }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Mollie",           ats_type: greenhouse,     ats_slug: mollie,         hq_city: Amsterdam, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Miro",             ats_type: greenhouse,     ats_slug: miro,           hq_city: Amsterdam, is_startup: true }
+  - { name: "Bird",             ats_type: greenhouse,     ats_slug: bird,           hq_city: Amsterdam, is_startup: true }
+
+  # ---------------- Berlin / Germany ----------------
+  - { name: "N26",              ats_type: greenhouse,     ats_slug: n26,            hq_city: Berlin, is_startup: true }
+  - { name: "Trade Republic",   ats_type: greenhouse,     ats_slug: traderepublic,  hq_city: Berlin, is_startup: true }
+  - { name: "Celonis",          ats_type: greenhouse,     ats_slug: celonis,        hq_city: Munich, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Personio",         ats_type: greenhouse,     ats_slug: personio,       hq_city: Munich, is_startup: true }
+  - { name: "GetYourGuide",     ats_type: greenhouse,     ats_slug: getyourguide,   hq_city: Berlin, is_startup: true }
+
+  # ---------------- Barcelona / Madrid / Lisbon / Dublin ----------------
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "TravelPerk",       ats_type: greenhouse,     ats_slug: travelperk,     hq_city: Barcelona, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Factorial",        ats_type: greenhouse,     ats_slug: factorialhr,    hq_city: Barcelona, is_startup: true }
+  - { name: "Remote",           ats_type: greenhouse,     ats_slug: remotecom,      hq_city: Lisbon, is_startup: true }
+  - { name: "Intercom",         ats_type: greenhouse,     ats_slug: intercom,       hq_city: Dublin, is_startup: true }
+
+  # ---------------- Remote-first (Europe eligible) ----------------
+  - { name: "Vercel",           ats_type: ashby,          ats_slug: vercel,         hq_city: Remote, is_startup: true }
+  - { name: "Supabase",         ats_type: ashby,          ats_slug: supabase,       hq_city: Remote, is_startup: true }
+  # 404 on 2026-11-24 (moved job board; find its new slug to re-enable):
+  # - { name: "Hex",              ats_type: greenhouse,     ats_slug: hex,            hq_city: Remote, is_startup: true }
+
+  # ---------------- Known but on unsupported ATS (left for reference; skipped) ----------------
+  # Mistral AI — custom careers site (no public ATS JSON as of validation)
+  # Welcome-to-the-Jungle-only French startups — no open JSON board
+
+# ============================================================================
+# Keyless aggregator sources. Each one call returns postings from MANY employers.
+# The harvester enriches + filters them exactly like company jobs (location must be
+# in your search preferences, role must map to a target family). Tune params to bias
+# toward Europe. Comment any out you don't want.
+# ============================================================================
+sources:
+  # Remotive — broad remote board, every category (writing, design, marketing, support,
+  # software, ...). Add `category: <slug>` to narrow it (e.g. software-dev, design, writing).
+  - { name: "Remotive",            ats_type: remotive, aggregator: true, limit: 400 }
+  # Remotive's API returns ~15 postings per call, so a call per category reaches further.
+  - { name: "Remotive (Writing)",   ats_type: remotive, aggregator: true, category: writing }
+  - { name: "Remotive (Design)",    ats_type: remotive, aggregator: true, category: design }
+  - { name: "Remotive (Marketing)", ats_type: remotive, aggregator: true, category: marketing }
+  - { name: "Remotive (Support)",   ats_type: remotive, aggregator: true, category: customer-support }
+  - { name: "Remotive (Finance & legal)", ats_type: remotive, aggregator: true, category: finance-legal }
+  - { name: "Remotive (Other)",     ats_type: remotive, aggregator: true, category: all-others }
+
+  # Arbeitnow — German/EU board, skews strongly European. Walk a few pages.
+  - { name: "Arbeitnow (EU)",      ats_type: arbeitnow, aggregator: true, pages: 8 }
+
+  # Jobicy — remote board with a geo filter; keep it to Europe.
+  - { name: "Jobicy (Europe)",     ats_type: jobicy, aggregator: true, geo: europe, count: 50 }
+  # Jobicy by industry (worldwide remote), for fields beyond tech.
+  - { name: "Jobicy (Copywriting)", ats_type: jobicy, aggregator: true, industry: copywriting, count: 50 }
+  - { name: "Jobicy (Design)",      ats_type: jobicy, aggregator: true, industry: design-multimedia, count: 50 }
+  - { name: "Jobicy (Marketing)",   ats_type: jobicy, aggregator: true, industry: marketing, count: 50 }
+  - { name: "Jobicy (Education)",   ats_type: jobicy, aggregator: true, industry: education, count: 50 }
+  - { name: "Jobicy (Healthcare)",  ats_type: jobicy, aggregator: true, industry: healthcare, count: 50 }
+  - { name: "Jobicy (Admin)",       ats_type: jobicy, aggregator: true, industry: admin, count: 50 }
+
+  # Himalayas — remote board; many EU-eligible / worldwide roles.
+  - { name: "Himalayas",           ats_type: himalayas, aggregator: true, limit: 50, pages: 4 }
+
+  # RemoteOK — broad remote board (worldwide-eligible roles are kept).
+  - { name: "RemoteOK",            ats_type: remoteok, aggregator: true }
+
+  # The Muse — its public API answered 404 to every request when last checked
+  # (2026-11-24), so it's off. Uncomment to try again; add `category: [...]` to narrow it.
+  # - { name: "The Muse (London)", ats_type: themuse, aggregator: true, pages: 3, location: "London, United Kingdom" }
+  # - { name: "The Muse (Paris)",  ats_type: themuse, aggregator: true, pages: 3, location: "Paris, France" }
