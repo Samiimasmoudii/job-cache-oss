@@ -95,7 +95,7 @@ class TestLineEndings(unittest.TestCase):
 class TestCiMatrix(unittest.TestCase):
     def test_ci_runs_every_os_on_the_oldest_and_a_new_python(self):
         ci = _read_bytes(os.path.join(".github", "workflows", "ci.yml")).decode("utf-8")
-        for os_name in ("ubuntu-latest", "windows-latest", "macos-latest"):
+        for os_name in ("ubuntu-", "windows-latest", "macos-latest"):  # Linux is pinned: -latest lost Python 3.9
             self.assertIn(os_name, ci)
         versions = re.findall(r'"(3\.\d+)"', re.search(r"python:\s*\[([^\]]*)\]", ci).group(1))
         self.assertIn("3.9", versions)
