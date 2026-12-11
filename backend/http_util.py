@@ -77,11 +77,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def close_error(e: urllib.error.HTTPError) -> None:
-    """Close the response an HTTPError holds open. Not `with e:`: on Python 3.9 that
-    raises AttributeError when the error carries no body (fp is None)."""
+    """Close the response an HTTPError holds open. Not `with e:` or a bare e.close():
+    on Python 3.9 an error with no body (fp is None) never sets up its response
+    wrapper, so closing it raises AttributeError or KeyError."""
+    if getattr(e, "fp", None) is None:
+        return
     try:
         e.close()
-    except (AttributeError, OSError):
+    except (AttributeError, KeyError, OSError):
         pass
 
 
