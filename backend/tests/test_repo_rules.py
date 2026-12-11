@@ -34,6 +34,14 @@ class TestRule1CrossPlatform(unittest.TestCase):
                 self.assertIn("encoding", [k.arg for k in node.keywords],
                               f"{os.path.relpath(path, ROOT)}:{node.lineno}")
 
+    def test_http_errors_are_closed_without_with(self):
+        """`with e:` on an HTTPError raises AttributeError on Python 3.9 when the
+        error has no body; http_util.close_error is the safe way."""
+        bad = [p for p in _files(".py", os.path.join(ROOT, "backend"))
+               if "tests" not in p.split(os.sep)
+               and re.search(r"^\s*with (e|err|exc|error):", _read(p), re.M)]
+        self.assertEqual(bad, [])
+
     def test_no_shell_true(self):
         for path in _files((".py",)):
             if path.endswith("test_repo_rules.py"):

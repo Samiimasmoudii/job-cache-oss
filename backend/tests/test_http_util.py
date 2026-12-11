@@ -17,6 +17,19 @@ class _FakeResp:
         return False
 
 
+class TestCloseError(unittest.TestCase):
+    def test_error_without_a_body_closes_quietly(self):
+        e = urllib.error.HTTPError("https://x.example/", 404, "Not Found", {}, None)
+        http_util.close_error(e)  # must not raise on any Python version
+
+    def test_error_with_a_body_is_closed(self):
+        import io
+        body = io.BytesIO(b"x")
+        e = urllib.error.HTTPError("https://x.example/", 500, "Boom", {}, body)
+        http_util.close_error(e)
+        self.assertTrue(body.closed)
+
+
 class TestResolveRedirect(unittest.TestCase):
     def test_redirect_returns_status_and_location(self):
         opener = MagicMock()

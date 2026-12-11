@@ -76,6 +76,15 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # decline to follow — surfaces the 3xx as an HTTPError instead
 
 
+def close_error(e: urllib.error.HTTPError) -> None:
+    """Close the response an HTTPError holds open. Not `with e:`: on Python 3.9 that
+    raises AttributeError when the error carries no body (fp is None)."""
+    try:
+        e.close()
+    except (AttributeError, OSError):
+        pass
+
+
 def resolve_redirect(url: str, timeout: int = 8) -> Optional[Tuple[int, Optional[str]]]:
     """Probe a URL WITHOUT following any redirect, and without downloading a real
     destination page's body. Returns (status_code, Location_header_or_None) for
@@ -93,7 +102,9 @@ def resolve_redirect(url: str, timeout: int = 8) -> Optional[Tuple[int, Optional
         with opener.open(req, timeout=timeout) as resp:
             return resp.status, resp.headers.get("Location")
     except urllib.error.HTTPError as e:
-        with e:  # an HTTPError holds the response open; close it
+        try:
             return e.code, e.headers.get("Location")
+        finally:
+            close_error(e)
     except (urllib.error.URLError, TimeoutError, OSError):
         return None

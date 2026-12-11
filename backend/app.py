@@ -1193,8 +1193,8 @@ def proxy(job_id: str):
             blocked = _frame_blocked(r.headers)
             r.read(65536)  # only the headers matter now
     except urllib.error.HTTPError as e:
-        with e:
-            return JSONResponse({"ok": False, "status": e.code, "reason": str(e.reason)}, status_code=502)
+        http_util.close_error(e)
+        return JSONResponse({"ok": False, "status": e.code, "reason": str(e.reason)}, status_code=502)
     except (urllib.error.URLError, TimeoutError) as e:  # noqa
         reason = str(getattr(e, "reason", e)) or type(e).__name__
         return JSONResponse({"ok": False, "status": None, "reason": reason}, status_code=502)
