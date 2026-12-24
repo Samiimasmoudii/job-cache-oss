@@ -41,18 +41,27 @@ class TestTaskFilesCarryTheUser(unittest.TestCase):
         self.assertEqual(queue_io.owner_name(), "")
 
 
+def _full_name(text: str):
+    """A name as a phrase ("Alex Rivera"), or None for a single word: one word
+    on its own ("Alex", "Sam") matches fictional names in fixtures and
+    placeholder companies, so single words come only from private-terms.txt."""
+    words = [w for w in re.split(r"\s+", (text or "").strip()) if w]
+    return " ".join(words) if len(words) >= 2 and len(" ".join(words)) >= 5 else None
+
+
 def _private_terms():
-    """Words that must never appear in shared files: the name in this
-    machine's Settings, the CV's first heading, and anything listed in the
+    """What must never appear in shared files: the full name in this machine's
+    Settings and in the CV's first heading, plus anything listed in the
     gitignored data/private-terms.txt (one term per line: a surname, a
     nationality, an employer...). Nothing personal is written in this test."""
     terms = set()
-    name = queue_io.owner_name()
-    terms.update(w for w in re.split(r"\s+", name) if len(w) >= 3)
+    if _full_name(queue_io.owner_name()):
+        terms.add(_full_name(queue_io.owner_name()))
     try:
         with open(os.path.join(ROOT, "cv", "cv.md"), encoding="utf-8") as f:
             first = f.readline().lstrip("# ").strip()
-        terms.update(w for w in re.split(r"\s+", first) if len(w) >= 3 and w.lower() not in {"your", "name"})
+        if _full_name(first) and first.lower() != "your name":
+            terms.add(_full_name(first))
     except OSError:
         pass
     try:
@@ -71,6 +80,22 @@ class TestSharedTextHasNoPersonalDetails(unittest.TestCase):
     HARDCODED = re.compile(r"\b(is|am) (a |an )?[A-Z][a-z]+ (citizen|national)\b|needs? (visa )?sponsorship, applies anyway")
 
     def _shared_files(self):
+        """Files git tracks: what actually reaches everyone who clones. Ignored
+        folders (agent worktrees under .claude/worktrees, data/, a venv) aren't
+        shared, so they're not checked. Without git, walk the shared folders."""
+        import subprocess
+        try:
+            out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, timeout=20)
+            tracked = [f for f in out.stdout.decode("utf-8", "replace").split("\0") if f] if out.returncode == 0 else []
+        except (OSError, subprocess.SubprocessError):
+            tracked = []
+        if tracked:
+            for rel in tracked:
+                if rel.endswith((".md", ".py", ".js", ".html", ".css", ".json", ".yaml", ".txt", ".toml")):
+                    path = os.path.join(ROOT, *rel.split("/"))
+                    if os.path.isfile(path):
+                        yield path
+            return
         for top in (".claude", "prompts", "backend", "frontend", "docs", "companion"):
             for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, top)):
                 dirnames[:] = [d for d in dirnames if d != "__pycache__"]
@@ -80,6 +105,18 @@ class TestSharedTextHasNoPersonalDetails(unittest.TestCase):
         for fn in ("README.md", "AGENTS.md", "INSTALL.md", "preferences.example.md", "companies.yaml"):
             yield os.path.join(ROOT, fn)
 
+    def test_the_check_catches_a_full_name_but_not_a_first_name_alone(self):
+        self.assertEqual(_full_name("  Alex   Rivera "), "Alex Rivera")
+        self.assertIsNone(_full_name("Alex"))
+        with patch.object(queue_io, "owner_name", return_value="Alex Rivera"), \
+                patch("builtins.open", side_effect=OSError):
+            terms = _private_terms()
+        self.assertEqual(terms, ["Alex Rivera"])
+        rx = re.compile(r"\b(" + "|".join(re.escape(x).replace(r"\ ", r"\s+") for x in terms) + r")\b", re.I)
+        self.assertTrue(rx.search("Cover letter by alex\nrivera"))        # caught, even across a line break
+        self.assertIsNone(rx.search("# Alex Lee, photographer"))          # a fictional fixture name isn't
+        self.assertIsNone(rx.search("company='Rivera Logistics'"))
+
     def test_no_hardcoded_situation_in_prompts(self):
         for name in ("INSTRUCTIONS", "QUESTION_INSTRUCTIONS"):
             self.assertIsNone(self.HARDCODED.search(getattr(queue_io, name)), name)
@@ -88,7 +125,7 @@ class TestSharedTextHasNoPersonalDetails(unittest.TestCase):
         terms = _private_terms()
         if not terms:
             self.skipTest("no local name, CV or data/private-terms.txt to check against")
-        rx = re.compile(r"\b(" + "|".join(re.escape(t) for t in terms) + r")\b", re.I)
+        rx = re.compile(r"\b(" + "|".join(re.escape(t).replace(r"\ ", r"\s+") for t in terms) + r")\b", re.I)
         for path in self._shared_files():
             if path.endswith(os.path.join("tests", "fixtures", "cv_engineer.md")):
                 continue
