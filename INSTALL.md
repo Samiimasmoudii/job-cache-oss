@@ -33,6 +33,7 @@ system is detected, moved aside and rebuilt.
 
 1. Start it (table above).
 2. **Queue for AI** on jobs you like.
-3. Have your AI write the materials: an agent in this folder ("follow prompts/apply.md",
-   or `/apply` in Claude Code), or **Copy prompt / Paste reply** with any chat AI.
+3. Have your AI write the materials: **Settings → Your AI** with an API key or a local model
+   (then **Write with AI**), an agent in this folder ("follow prompts/apply.md", or `/apply`
+   in Claude Code), or **Copy prompt / Paste reply** with any chat AI.
 4. Review, apply, **Mark as applied**.

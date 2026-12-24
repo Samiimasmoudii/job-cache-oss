@@ -21,7 +21,7 @@ profession**: software, design, marketing, writing, sales, healthcare, teaching 
 
 1. **It collects jobs.** When you press *Harvest*, it reads free, public job boards (the
    listings anyone can see in a browser) and keeps a copy on your computer.
-2. **It ranks them for you.** You paste your CV and say where and what kind of work you
+2. **It ranks them for you.** You upload your CV (PDF or text) and say where and what kind of work you
    want. Every posting gets a match score from 0 to 100 based on your skills and wishes.
 3. **It learns your taste.** When you *Save* a job, *Queue* it, or say *Not for me*, the
    "For you" order slowly adapts to what you actually pick.
@@ -62,7 +62,7 @@ cmd `set PORT=8080 && run.bat`.
 
 Then:
 
-1. **Fill in the welcome form.** Paste your CV, choose where and what kind of work you
+1. **Fill in the welcome form.** Upload your CV (a PDF works) or paste it, choose where and what kind of work you
    want, and describe how your letters should sound.
 2. **Create your writing preferences** (`preferences.md`) with your AI. See
    [Use your own AI](#use-your-own-ai).
@@ -73,8 +73,15 @@ Then:
 ## Use your own AI
 
 The AI writes three things: your `preferences.md` (once), cover letters with fit notes, and
-answers to application-form questions. Either of these works:
+answers to application-form questions. Any of these works:
 
+- **An API key or a local model, built in:** in **Settings → Your AI**, pick a provider
+  (OpenAI, Anthropic, Google Gemini, Mistral, OpenRouter, Groq), paste your key, click
+  **Load models** and **Test**. Then **Write with AI** appears on every job, **Write all with
+  AI** in the Queue, **Answer with AI** in Q&A, and onboarding can write your
+  `preferences.md` too. A local model works the same way with no key: choose **Ollama** or
+  **LM Studio** and everything stays on your computer. The key is kept in `data/ai.json` on
+  this computer and is never exported.
 - **An AI agent that can read files** (Claude Code, Codex, Gemini CLI, Cursor, Aider...):
   open it in this folder and say *"follow prompts/apply.md"* (or `answer.md`, `onboard.md`).
   In Claude Code these are also the `/apply`, `/answer` and `/onboard` commands.
@@ -82,8 +89,8 @@ answers to application-form questions. Either of these works:
   the chat, then click **Paste reply** to bring the answer back. The reply is checked before
   anything is saved.
 
-The copied prompt contains your CV and preferences, so only paste it into an AI you trust
-with them.
+Each of these sends your CV and preferences to the AI you chose, so only use one you trust
+with them (or a local model).
 
 ## Make it fit your field
 

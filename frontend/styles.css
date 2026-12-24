@@ -799,6 +799,14 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 30px; 
 .ai-box { width: 100%; min-height: 260px; font: 12.5px/1.5 var(--font-mono); }
 .ai-problems { margin-top: 10px; color: var(--err, #d9534f); font-size: 13px; }
 .ai-problems ul { margin: 4px 0 0; padding-left: 18px; }
+.ai-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin-top: 12px; }
+.ai-grid label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; min-width: 0; }
+.ai-grid label[hidden] { display: none; }
+.ai-model-row { display: flex; gap: 6px; } .ai-model-row .input { flex: 1; min-width: 0; }
+.ai-fail { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+@media (max-width: 600px) { .ai-grid { grid-template-columns: 1fr; } }
 
 /* Long nowrap titles must shrink inside grid/flex cells, not push the page wider (phones). */
 .panel, .picks, .pick { min-width: 0; }
+.cv-file { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 7px; }
+.cv-notes { margin-top: 6px; line-height: 1.45; }
