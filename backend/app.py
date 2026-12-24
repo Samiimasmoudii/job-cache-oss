@@ -21,6 +21,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import access
+import ai_engine
+import cv_import
 import companion
 import db
 import netsafe
@@ -377,6 +379,27 @@ def question_answer(qid: str, body: AnswerBody):
     return {"ok": True}
 
 
+@app.post("/api/questions/{qid}/ai-write")
+def question_ai_write(qid: str):
+    prompt = queue_io.question_chat_prompt(qid)
+    if prompt is None:
+        raise HTTPException(404, "question not waiting")
+    try:
+        problems = queue_io.write_answered_question(qid, ai_engine.complete(prompt))
+        if problems:
+            problems = queue_io.write_answered_question(qid, ai_engine.complete(_retry_prompt(prompt, problems)))
+    except ai_engine.AIError as e:
+        return _ai_error(e)
+    if problems:
+        return JSONResponse({"ok": False, "problems": problems}, status_code=422)
+    conn = _conn()
+    try:
+        _reconcile_questions(conn)
+    finally:
+        conn.close()
+    return {"ok": True}
+
+
 class QuestionBody(BaseModel):
     question: str
     job_id: Optional[str] = None
@@ -486,6 +509,49 @@ def save_profile(body: ProfileBody):
     return {"ok": True, "rescoring": body.cv is not None}
 
 
+# --- CV from a file ------------------------------------------------------------
+@app.post("/api/cv/extract")
+async def cv_extract(request: Request):
+    """The text of an uploaded CV PDF (sent as the raw request body). Saves
+    nothing: the page shows the text for the user to check, then saves it."""
+    data = await request.body()
+    try:
+        text, notes = cv_import.pdf_to_text(data)
+    except cv_import.CVImportError as e:
+        return JSONResponse({"ok": False, "problems": [str(e)]}, status_code=422)
+    return {"ok": True, "text": text, "notes": notes}
+
+
+class CvTidyBody(BaseModel):
+    text: str
+
+
+@app.post("/api/cv/tidy")
+def cv_tidy(body: CvTidyBody):
+    """Ask the user's AI to lay extracted CV text out as clean Markdown
+    (prompts/tidy-cv.md). Returns the text for review; saves nothing."""
+    src = (body.text or "").strip()
+    if not (40 <= len(src) <= cv_import.MAX_TEXT):
+        return JSONResponse({"ok": False, "problems": ["Add the CV text first."]}, status_code=422)
+    prompt = (queue_io.read_prompt("tidy-cv").rstrip()
+              + "\n\n---\n\n<<<CV\n" + src.replace("CV>>>", "CV") + "\nCV>>>\n")
+    try:
+        out = ai_engine.complete(prompt)
+    except ai_engine.AIError as e:
+        return _ai_error(e)
+    m = re.match(r"^```[a-zA-Z]*\n(.*)\n```$", out.strip(), re.S)
+    out = (m.group(1) if m else out).strip()
+    # A tidy-up keeps the content: refuse a reply that dropped or added a lot.
+    if not (0.4 * len(src) <= len(out) <= 1.8 * len(src) + 200):
+        return JSONResponse({"ok": False, "problems": ["The AI's version changed the length too much to be a "
+                                                      "tidy-up, so it wasn't used. Keep the original text."]},
+                            status_code=422)
+    if re.search(r"<\s*(script|iframe|img|object|embed|svg)\b", out, re.I):
+        return JSONResponse({"ok": False, "problems": ["The AI's version contained HTML, so it wasn't used."]},
+                            status_code=422)
+    return {"ok": True, "text": out}
+
+
 # --- structured search preferences (countries, roles, titles, keywords) ------
 class SearchPrefsBody(BaseModel):
     locations: Optional[list] = None
@@ -591,19 +657,52 @@ def save_onboarding(body: OnboardingBody):
     return {"ok": True, "preferences_ready": _prefs_ready(), "rescoring": True}
 
 
-@app.get("/api/onboarding/ai-prompt")
-def onboarding_prompt():
-    """prompts/onboard.md for any chat AI: the instructions plus the form, the
-    CV and the template, asking for the finished preferences.md as the reply."""
+def _onboarding_prompt_text() -> str:
     form = queue_io.read_onboarding() or {}
-    text = (queue_io.read_prompt("onboard").rstrip()
+    return (queue_io.read_prompt("onboard").rstrip()
             + "\n\n---\n\nYou are a chat AI without file access: reply with ONLY the complete "
             "contents of preferences.md (Markdown), nothing before or after it.\n\n"
             "# data/onboarding.json\n\n" + json.dumps(form, ensure_ascii=False, indent=2)
             + "\n\n# cv/cv.md\n\n" + (queue_io._read(queue_io.CV_PATH).strip() or "(no CV saved)")
             + "\n\n# preferences.example.md (the template)\n\n"
             + queue_io._read(queue_io.PREFS_EXAMPLE_PATH).strip() + "\n")
-    return {"prompt": text}
+
+
+@app.get("/api/onboarding/ai-prompt")
+def onboarding_prompt():
+    """prompts/onboard.md for any chat AI: the instructions plus the form, the
+    CV and the template, asking for the finished preferences.md as the reply."""
+    return {"prompt": _onboarding_prompt_text()}
+
+
+def _clean_preferences(text: str) -> tuple:
+    """(preferences.md text, problems) from an AI reply: unwrap a ``` fence,
+    then check it's plausibly a preferences file and plain text."""
+    t = (text or "").strip()
+    m = re.match(r"^```[a-zA-Z]*\n(.*)\n```$", t, re.S)
+    if m:
+        t = m.group(1).strip()
+    if not (80 <= len(t) <= 30000):
+        return t, ["The reply should be a whole preferences.md (80 to 30,000 characters)."]
+    if re.search(r"<\s*(script|iframe|img|object|embed|svg)\b", t, re.I):
+        return t, ["The reply contains HTML tags."]
+    return t, []
+
+
+@app.post("/api/onboarding/ai-write")
+def onboarding_ai_write():
+    prompt = _onboarding_prompt_text()
+    try:
+        text, problems = _clean_preferences(ai_engine.complete(prompt))
+        if problems:
+            text, problems = _clean_preferences(ai_engine.complete(_retry_prompt(prompt, problems)))
+    except ai_engine.AIError as e:
+        return _ai_error(e)
+    if problems:
+        return JSONResponse({"ok": False, "problems": problems}, status_code=422)
+    with open(queue_io.PREFS_PATH, "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    return {"ok": True}
 
 
 # --- single job -------------------------------------------------------------
@@ -664,6 +763,19 @@ class AiResultBody(BaseModel):
     text: str
 
 
+def _save_chat_materials(conn, job: dict, sections: dict) -> None:
+    """Save checked materials (pasted or written by the user's AI) the way /apply
+    would, and move the job to Ready for review."""
+    queue_io.write_chat_result(job, sections)
+    queue_io.remove_pending([job["id"]])
+    if job.get("status") in ("interested", "queued"):
+        db.set_status(conn, job["id"], "materials_ready")
+        db.log_event(conn, job["id"], "status:materials_ready", _snapshot(job))
+    conn.commit()
+    _refresh_csv(conn)
+    learn.invalidate()
+
+
 @app.post("/api/jobs/{job_id}/ai-result")
 def ai_result(job_id: str, body: AiResultBody):
     """Save a pasted AI reply, after checking its format, as this job's materials."""
@@ -675,17 +787,168 @@ def ai_result(job_id: str, body: AiResultBody):
         job = db.get_job(conn, job_id)
         if not job:
             raise HTTPException(404, "job not found")
-        queue_io.write_chat_result(job, sections)
-        queue_io.remove_pending([job_id])
-        if job.get("status") in ("interested", "queued"):
-            db.set_status(conn, job_id, "materials_ready")
-            db.log_event(conn, job_id, "status:materials_ready", _snapshot(job))
-        conn.commit()
-        _refresh_csv(conn)
-        learn.invalidate()
+        _save_chat_materials(conn, job, sections)
         return {"ok": True}
     finally:
         conn.close()
+
+
+# --- write with your own AI (an API key or a local model) ---------------------
+# The same prompts and the same checks as Copy prompt / Paste reply: only the
+# copying is gone. A reply that fails the checks gets one retry with the
+# problems spelled out, then the problems are reported; nothing half-written
+# is ever saved.
+def _retry_prompt(prompt: str, problems: list) -> str:
+    return (prompt + "\n\n---\n\nYour previous reply couldn't be used:\n- "
+            + "\n- ".join(problems) + "\nReply again, following the required format exactly.")
+
+
+def _ai_write_job(conn, job: dict, on_wait=None) -> list:
+    """Write and save this job's materials with the user's AI. Returns problems ([] = saved)."""
+    prompt = queue_io.chat_prompt(job)
+    sections, problems = queue_io.parse_chat_result(ai_engine.complete(prompt, on_wait=on_wait))
+    if problems:
+        sections, problems = queue_io.parse_chat_result(
+            ai_engine.complete(_retry_prompt(prompt, problems), on_wait=on_wait))
+    if problems:
+        return problems
+    _save_chat_materials(conn, job, sections)
+    return []
+
+
+def _ai_error(e: Exception) -> JSONResponse:
+    return JSONResponse({"ok": False, "problems": [str(e)]}, status_code=502)
+
+
+class AiSettingsBody(BaseModel):
+    preset: str
+    base_url: Optional[str] = ""
+    model: Optional[str] = ""
+    api_key: Optional[str] = None
+    clear_key: bool = False
+
+
+@app.get("/api/ai/settings")
+def ai_settings():
+    return ai_engine.public_view()
+
+
+@app.post("/api/ai/settings")
+def ai_settings_save(body: AiSettingsBody):
+    try:
+        ai_engine.save(body.preset, body.base_url or "", body.model or "", body.api_key, body.clear_key)
+    except ai_engine.AIError as e:
+        return JSONResponse({"ok": False, "problems": [str(e)]}, status_code=422)
+    return {"ok": True, **ai_engine.public_view()}
+
+
+@app.get("/api/ai/models")
+def ai_models():
+    try:
+        return {"models": ai_engine.list_models()}
+    except ai_engine.AIError as e:
+        return _ai_error(e)
+
+
+@app.post("/api/ai/test")
+def ai_test():
+    try:
+        reply = ai_engine.complete("Reply with the single word OK.")
+    except ai_engine.AIError as e:
+        return _ai_error(e)
+    return {"ok": True, "reply": reply[:200]}
+
+
+@app.post("/api/jobs/{job_id}/ai-write")
+def ai_write_job(job_id: str):
+    conn = _conn()
+    try:
+        job = db.get_job(conn, job_id)
+        if not job:
+            raise HTTPException(404, "job not found")
+        try:
+            problems = _ai_write_job(conn, job)
+        except ai_engine.AIError as e:
+            return _ai_error(e)
+        if problems:
+            return JSONResponse({"ok": False, "problems": ["The AI's reply didn't pass the checks twice:"] + problems},
+                                status_code=422)
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+# "Write all queued": one job at a time in the background (a local model can't
+# do several at once, and providers rate-limit), with progress the page polls.
+_AI_QUEUE = {"running": False, "total": 0, "done": 0, "current": "", "failed": [], "waiting_until": 0.0}
+# Errors waiting won't fix: stop the run instead of failing every job the same way.
+_AI_STOP_KINDS = ("quota", "auth", "unreachable", "config")
+_AI_QUEUE_LOCK = threading.Lock()
+
+
+def _ai_queue_wait(seconds: float) -> None:
+    with _AI_QUEUE_LOCK:
+        _AI_QUEUE["waiting_until"] = time.time() + seconds
+
+
+def _ai_queue_worker(jobs: list) -> None:
+    conn = _conn()
+    try:
+        for job in jobs:
+            with _AI_QUEUE_LOCK:
+                _AI_QUEUE["current"] = f"{job.get('company') or ''}: {job.get('title') or ''}"[:120]
+            fatal = False
+            try:
+                fresh = db.get_job(conn, job["id"])
+                problems = (_ai_write_job(conn, fresh, on_wait=_ai_queue_wait)
+                            if fresh and fresh.get("status") == "queued" else [])
+            except ai_engine.AIError as e:
+                problems = [str(e)]
+                fatal = e.kind in _AI_STOP_KINDS
+            except Exception as e:  # noqa: BLE001 - one bad job must not stop the rest
+                problems = [f"Unexpected error: {type(e).__name__}"]
+            with _AI_QUEUE_LOCK:
+                _AI_QUEUE["done"] += 1
+                _AI_QUEUE["waiting_until"] = 0.0
+                if problems:
+                    _AI_QUEUE["failed"].append({"id": job["id"], "company": job.get("company"),
+                                                "title": job.get("title"), "problem": problems[-1][:400]})
+                if fatal:
+                    _AI_QUEUE["stopped"] = problems[-1][:400]
+            if fatal:
+                break
+    finally:
+        conn.close()
+        with _AI_QUEUE_LOCK:
+            _AI_QUEUE["running"] = False
+            _AI_QUEUE["current"] = ""
+
+
+@app.post("/api/queue/ai-write")
+def ai_write_queue():
+    if not ai_engine.is_configured():
+        return JSONResponse({"ok": False, "problems": ["Set up your AI first: Settings → Your AI."]}, status_code=409)
+    conn = _conn()
+    try:
+        _reconcile(conn)
+        jobs = db.get_jobs(conn, status="queued", level="all")
+    finally:
+        conn.close()
+    with _AI_QUEUE_LOCK:
+        if _AI_QUEUE["running"]:
+            return JSONResponse({"ok": False, "problems": ["Already writing the queue."]}, status_code=409)
+        _AI_QUEUE.update(running=bool(jobs), total=len(jobs), done=0, current="", failed=[],
+                         waiting_until=0.0, stopped="")
+    if jobs:
+        threading.Thread(target=_ai_queue_worker, args=(jobs,), daemon=True).start()
+    return {"ok": True, "total": len(jobs)}
+
+
+@app.get("/api/queue/ai-progress")
+def ai_write_queue_progress():
+    with _AI_QUEUE_LOCK:
+        wait = max(0, int(round(_AI_QUEUE.get("waiting_until", 0.0) - time.time())))
+        return dict(_AI_QUEUE, failed=list(_AI_QUEUE["failed"]), waiting=wait)
 
 
 class QueueClearBody(BaseModel):

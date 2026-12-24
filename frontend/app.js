@@ -86,6 +86,61 @@ let selectedId = null;
 let fadeDetail = false;   // one-shot: fade the detail in when the next job auto-advances
 let counts = { jobs: 0, queue: 0, applications: 0, pending: 0, starred: 0 };
 let config = { owner_name: "", theme: "dark" };
+// The user's own AI (an API key or a local model), set in Settings. Never holds the key.
+let aiCfg = { configured: false, presets: [] };
+async function loadAiCfg() { try { aiCfg = await api("/api/ai/settings"); } catch (e) {} }
+// POST to a Write-with-AI endpoint; returns { ok, problems }.
+async function aiPost(url) {
+  try {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const data = await res.json().catch(() => ({}));
+    return res.ok ? { ok: true, ...data } : { ok: false, problems: data.problems || [data.detail || "Something went wrong."] };
+  } catch (e) { return { ok: false, problems: ["Couldn't reach job cache."] }; }
+}
+// CV file controls: an Upload button (PDF, .md or .txt) and, with an AI set up,
+// Tidy with AI. `prefix` names the elements; `area` is the CV textarea's id.
+const CV_ACCEPT = ".pdf,.md,.txt,application/pdf,text/markdown,text/plain";
+function cvFileControls(prefix) {
+  return `<div class="cv-file"><input type="file" id="${prefix}File" accept="${CV_ACCEPT}" hidden>
+    <button type="button" class="btn btn-ghost btn-sm" id="${prefix}Upload">${ico("upload", "btn-ico")}<span class="cv-lbl">Upload CV (PDF, .md, .txt)</span></button>
+    ${aiCfg.configured ? `<button type="button" class="btn btn-ghost btn-sm" id="${prefix}Tidy" title="Ask your AI to lay the text out cleanly, without changing what it says">${ico("sparkle", "btn-ico")}<span class="cv-lbl">Tidy with AI</span></button>` : ""}
+    <span class="hint" id="${prefix}Name"></span></div>
+    <div class="hint cv-notes" id="${prefix}Notes" hidden></div>`;
+}
+function wireCvFile(prefix, area) {
+  const notes = (msgs, bad) => { const n = $(`#${prefix}Notes`); n.hidden = !msgs.length; n.textContent = msgs.join(" "); n.style.color = bad ? "var(--bad)" : ""; };
+  $(`#${prefix}Upload`).onclick = () => $(`#${prefix}File`).click();
+  $(`#${prefix}File`).onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    $(`#${prefix}Name`).textContent = f.name;
+    const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+    if (!isPdf) { $(`#${area}`).value = await f.text(); notes([]); return; }
+    const lbl = $(`#${prefix}Upload .cv-lbl`); const was = lbl.textContent; lbl.textContent = "Reading the PDF…";
+    try {
+      const res = await fetch("/api/cv/extract", { method: "POST", headers: { "Content-Type": "application/pdf" }, body: await f.arrayBuffer() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { notes(data.problems || [data.detail || "Couldn't read that PDF."], true); return; }
+      $(`#${area}`).value = data.text; notes(data.notes || []);
+    } catch (err) { notes(["Couldn't reach job cache."], true); }
+    finally { lbl.textContent = was; }
+  };
+  const tidy = $(`#${prefix}Tidy`);
+  if (tidy) tidy.onclick = async () => {
+    const src = $(`#${area}`).value.trim();
+    if (src.length < 40) { notes(["Paste or upload your CV first."], true); return; }
+    const lbl = $(".cv-lbl", tidy); tidy.disabled = true; lbl.textContent = "Tidying…";
+    try {
+      const res = await fetch("/api/cv/tidy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: src }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { notes(data.problems || ["Couldn't tidy it."], true); return; }
+      $(`#${area}`).value = data.text; notes(["Tidied by your AI. Check nothing changed in what it says before saving."]);
+    } catch (err) { notes(["Couldn't reach job cache."], true); }
+    finally { tidy.disabled = false; lbl.textContent = "Tidy with AI"; }
+  };
+}
+function aiProblemsHtml(problems) {
+  return `<b>Not saved:</b><ul>${(problems || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+}
 let modelReady = false;
 let listCache = [];              // ids currently shown (for j/k nav)
 let jobsPrefs = null;   // /api/preferences, cached for the Jobs sidebar's "Your preferences" box
@@ -269,8 +324,10 @@ function materialsHtml(m) {
     <div class="notice">${ico("sparkle")}<div><b>Not generated yet.</b> Two ways, with any AI:
       <ol class="ai-ways"><li>Click <b>Queue for AI</b>, then ask your AI to “follow prompts/apply.md” (Codex, Gemini CLI or any agent). Materials appear here automatically.</li>
       <li>No agent? <b>Copy prompt</b>, paste it into any chat AI (ChatGPT, Gemini, Claude, a local model), then <b>Paste reply</b> here.</li></ol>
-      <div class="ai-actions"><button class="btn btn-sm" id="aiCopyBtn">${ico("copy", "btn-ico")}<span>Copy prompt</span></button>
-      <button class="btn btn-sm" id="aiPasteBtn">${ico("upload", "btn-ico")}<span>Paste reply</span></button></div></div></div>`;
+      <div class="ai-actions">${aiCfg.configured ? `<button class="btn btn-primary btn-sm" id="aiWriteBtn">${ico("sparkle", "btn-ico")}<span class="ai-lbl">Write with AI</span></button>` : `<button class="btn btn-sm" id="aiSetupBtn">${ico("sparkle", "btn-ico")}<span>Set up your AI</span></button>`}
+      <button class="btn btn-sm" id="aiCopyBtn">${ico("copy", "btn-ico")}<span>Copy prompt</span></button>
+      <button class="btn btn-sm" id="aiPasteBtn">${ico("upload", "btn-ico")}<span>Paste reply</span></button></div>
+      <div class="ai-problems" id="aiWriteProblems" hidden></div></div></div>`;
   const blocks = [];
   if (m.fit_summary) blocks.push(matBlock("Fit summary", `<p>${esc(m.fit_summary)}</p>`, null));
   if (m.cover_letter) {
@@ -336,6 +393,16 @@ async function renderDetail(id) {
   const wire = (sel, fn) => { const el = $(sel, host); if (el) el.onclick = fn; };
   wire("#queueBtn", (e) => queueJob(id, e.currentTarget));
   wire("#aiCopyBtn", () => openAiPrompt(id));
+  wire("#aiSetupBtn", () => openSettings("ai"));
+  wire("#aiWriteBtn", async () => {
+    const b = $("#aiWriteBtn"); if (!b) return;
+    b.disabled = true; $(".ai-lbl", b).textContent = "Writing… (waits if your AI's rate limit is hit)";
+    const box = $("#aiWriteProblems"); if (box) box.hidden = true;
+    const r = await aiPost(`/api/jobs/${id}/ai-write`);
+    if (r.ok) { toast("Materials written", "ok"); softReload(); return; }
+    b.disabled = false; $(".ai-lbl", b).textContent = "Write with AI";
+    if (box) { box.hidden = false; box.innerHTML = aiProblemsHtml(r.problems); }
+  });
   wire("#aiPasteBtn", () => openAiPaste(id));
   wire("#applyBtn", () => markApplied(id));
   wire("#wsBtn", () => openWorkspace(id));
@@ -802,16 +869,67 @@ async function queueJobCard(id) {
    ═══════════════════════════════════════════════════════════════════════════ */
 async function renderGrouped(kind) {
   splitShell("Queue", "Jobs handed to your AI, materials to review, and an assistant for application questions.",
-    `<button class="btn btn-ghost" id="clearQueueBtn" hidden title="Archive jobs that have sat in the queue too long">${ico("trash", "btn-ico")}<span>Clear queue</span></button><button class="btn btn-ghost" id="qaBtn">${ico("chat", "btn-ico")}<span>Q&amp;A</span></button><button class="btn btn-ghost" id="reloadBtn">${ico("refresh", "btn-ico")}<span>Refresh</span></button>`);
+    `<button class="btn btn-primary" id="aiWriteAllBtn" hidden title="Write materials for every job waiting for the AI">${ico("sparkle", "btn-ico")}<span class="ai-lbl">Write all with AI</span></button><button class="btn btn-ghost" id="clearQueueBtn" hidden title="Archive jobs that have sat in the queue too long">${ico("trash", "btn-ico")}<span>Clear queue</span></button><button class="btn btn-ghost" id="qaBtn">${ico("chat", "btn-ico")}<span>Q&amp;A</span></button><button class="btn btn-ghost" id="reloadBtn">${ico("refresh", "btn-ico")}<span>Refresh</span></button>`);
   $("#reloadBtn").onclick = reload;
   $("#clearQueueBtn").onclick = confirmClearQueue;
+  $("#aiWriteAllBtn").onclick = startAiWriteAll;
+  watchAiWriteAll();  // pick up a run that's already going
   $("#qaBtn").onclick = () => { selectedId = null; $$(".card").forEach((el) => el.classList.remove("active")); renderQAChat(); };
   await loadGrouped(QUEUE_GROUPS, QUEUE_EMPTY_ARGS);
+}
+
+/* ── Write all with AI: the server writes queued jobs one by one; poll progress. */
+let aiWriteTimer = null;
+async function startAiWriteAll() {
+  const r = await aiPost("/api/queue/ai-write");
+  if (!r.ok) { toast(r.problems[0] || "Couldn't start", "err"); return; }
+  if (!r.total) { toast("Nothing is waiting for the AI", "info"); return; }
+  toast(`Writing ${r.total} job${r.total === 1 ? "" : "s"} with your AI…`, "info");
+  watchAiWriteAll();
+}
+async function watchAiWriteAll() {
+  clearInterval(aiWriteTimer);
+  const tick = async () => {
+    let p; try { p = await api("/api/queue/ai-progress"); } catch (e) { return; }
+    const b = $("#aiWriteAllBtn");
+    if (b) {
+      b.dataset.running = p.running ? "1" : "";
+      if (p.running) {
+        b.hidden = false; b.disabled = true; b.title = p.current || "";
+        $(".ai-lbl", b).textContent = p.waiting ? `Waiting ${p.waiting}s for your AI's rate limit… (${p.done + 1} of ${p.total})` : `Writing ${p.done + 1} of ${p.total}…`;
+      }
+      else b.disabled = false;
+    }
+    if (!p.running) {
+      clearInterval(aiWriteTimer); aiWriteTimer = null;
+      if (b && b.dataset.watched) {
+        const ok = p.done - p.failed.length;
+        toast(`Wrote ${ok} of ${p.total}` + (p.failed.length ? `; ${p.failed.length} couldn't be written` : ""), p.failed.length ? "info" : "ok");
+        if (p.failed.length) showAiWriteFailures(p.failed, p.stopped);
+        b.dataset.watched = "";
+        refreshCounts(); loadGrouped(QUEUE_GROUPS, QUEUE_EMPTY_ARGS);
+      }
+      return;
+    }
+    if (b) b.dataset.watched = "1";
+    if (p.done) loadGrouped(QUEUE_GROUPS, QUEUE_EMPTY_ARGS);
+  };
+  await tick();
+  if ($("#aiWriteAllBtn")?.dataset.running) aiWriteTimer = setInterval(() => { if (!document.hidden) tick(); }, 2500);
+}
+function showAiWriteFailures(failed, stopped) {
+  openModal(`<button class="icon-btn modal-x" data-close>${ICONS.x}</button>
+    <h2>${stopped ? "Writing stopped" : "Some jobs weren't written"}</h2>
+    <p class="sub">${stopped ? `${esc(stopped)} The rest are still in the queue.` : "They're still in the queue. Open one to try again, or use Copy prompt / Paste reply."}</p>
+    <ul class="ai-fail">${failed.map((f) => `<li><b>${esc(f.company || "")}</b> · ${esc(f.title || "")}<br><span class="hint">${esc(f.problem)}</span></li>`).join("")}</ul>
+    <div class="modal-actions"><button class="btn btn-primary" data-close>OK</button></div>`);
 }
 
 /* ── Clear queue: only jobs still waiting for the AI ("queued"). Jobs with
    materials already written stay in "Ready for your review". ────────────── */
 function syncClearQueueBtn(waiting, ready) {
+  const w = $("#aiWriteAllBtn");
+  if (w && !w.dataset.running) { w.hidden = !(aiCfg.configured && waiting); $(".ai-lbl", w).textContent = `Write all with AI (${waiting})`; }
   const b = $("#clearQueueBtn");
   if (!b) return;
   b.hidden = !(waiting + ready);
@@ -1091,7 +1209,8 @@ function createQaChat(prefix) {
     const ans = q.status === "answered"
       ? `<div class="qa-a"><div class="qa-a-text">${esc(q.answer)}</div>
           <button class="btn btn-ghost btn-sm copy-btn" data-copyq="${q.id}" data-lbl="1" data-text="${esc(q.answer)}">${ico("copy", "btn-ico")}<span>Copy</span></button></div>`
-      : `<div class="qa-pending">${ico("clock")} Waiting for your AI (“follow prompts/answer.md”), or use a chat AI:
+      : `<div class="qa-pending">${ico("clock")} Waiting for your AI (“follow prompts/answer.md”), or:
+          ${aiCfg.configured ? `<button class="btn btn-primary btn-sm" data-qai="${esc(q.id)}">${ico("sparkle", "btn-ico")}<span class="ai-lbl">Answer with AI</span></button>` : ""}
           <button class="btn btn-ghost btn-sm" data-qprompt="${esc(q.id)}">${ico("copy", "btn-ico")}<span>Copy prompt</span></button>
           <button class="btn btn-ghost btn-sm" data-qpaste="${esc(q.id)}">${ico("upload", "btn-ico")}<span>Paste answer</span></button></div>`;
     return `<div class="qa-msg">
@@ -1113,6 +1232,12 @@ function createQaChat(prefix) {
       box.innerHTML = data.questions.map(bubble).join("");
       box.querySelectorAll("[data-copyq]").forEach((b) => (b.onclick = () => copyText(b.dataset.text, b)));
       box.querySelectorAll("[data-delq]").forEach((b) => (b.onclick = async () => { await api("/api/questions/" + b.dataset.delq, { method: "DELETE" }); load(); refreshCounts(); }));
+      box.querySelectorAll("[data-qai]").forEach((b) => (b.onclick = async () => {
+        b.disabled = true; $(".ai-lbl", b).textContent = "Writing…";
+        const r = await aiPost(`/api/questions/${b.dataset.qai}/ai-write`);
+        if (r.ok) { toast("Answer written", "ok"); load(); refreshCounts(); return; }
+        b.disabled = false; $(".ai-lbl", b).textContent = "Answer with AI"; toast(r.problems[0] || "Couldn't write the answer", "err");
+      }));
       box.querySelectorAll("[data-qprompt]").forEach((b) => (b.onclick = async () => {
         try { const r = await api(`/api/questions/${b.dataset.qprompt}/ai-prompt`); copyText(r.prompt, b); } catch (e) { toast("Couldn't build the prompt", "err"); }
       }));
@@ -1163,6 +1288,8 @@ async function renderQAChat() {
   const host = $("#detail"); if (!host) return;
   qaMain.state.refs = [];
   await qaMain.refreshJobs();
+  // The page may have been rebuilt (another page or job opened) while waiting.
+  if (!host.isConnected) return;
   host.innerHTML = `
     <div class="qa">
       <div class="qa-top">
@@ -1369,7 +1496,7 @@ async function renderProfile() {
   const [p, pref] = await Promise.all([api("/api/profile"), api("/api/preferences")]);
   const prefsHtml = searchPrefsHtml(pref);
   const cvBlock = profileEditing
-    ? `<div><div class="section-h">My CV <span class="pill muted">cv/cv.md</span></div><textarea class="input" id="cvEdit" style="min-height:44vh">${esc(p.cv)}</textarea></div>`
+    ? `<div><div class="section-h">My CV <span class="pill muted">cv/cv.md</span></div><textarea class="input" id="cvEdit" style="min-height:44vh">${esc(p.cv)}</textarea>${cvFileControls("cvEdit")}</div>`
     : `<div><div class="section-h">My CV <span class="pill muted">cv/cv.md</span></div><div class="panel">${mdLite(p.cv || "(no cv.md yet — switch to Edit to add one)")}</div></div>`;
   const voiceBlock = profileEditing
     ? `<div><div class="section-h">Application voice <span class="pill muted">preferences.md</span></div><textarea class="input" id="prefEdit" style="min-height:44vh">${esc(p.preferences)}</textarea></div>`
@@ -1382,6 +1509,7 @@ async function renderProfile() {
 
   wireSearchPrefs(pref);
   if (profileEditing) {
+    wireCvFile("cvEdit", "cvEdit");
     $("#saveProf").onclick = async () => {
       await api("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cv: $("#cvEdit").value, preferences: $("#prefEdit").value }) });
       toast("CV & voice saved", "ok"); watchRescore();
@@ -1795,7 +1923,58 @@ function openModal(html) {
   trapFocus($("#modal"));
 }
 function closeModal() { $("#modal").hidden = true; $("#modal").innerHTML = ""; releaseFocus(); }
-function openSettings() {
+function wireAiSettings() {
+  const presets = aiCfg.presets || [];
+  const sel = $("#aiPreset"); if (!sel) return;
+  sel.innerHTML += presets.map((pr) => `<option value="${esc(pr.id)}">${esc(pr.label)}</option>`).join("");
+  sel.value = aiCfg.preset || "";
+  $("#aiBase").value = aiCfg.base_url || "";
+  $("#aiModel").value = aiCfg.model || "";
+  const status = (msg, bad) => { $("#aiStatus").textContent = msg; $("#aiStatus").style.color = bad ? "var(--bad)" : ""; };
+  const keyHint = () => {
+    const pr = presets.find((x) => x.id === sel.value);
+    $("#aiKeyRow").hidden = !!pr && !pr.needs_key && sel.value !== "custom";
+    $("#aiKey").placeholder = aiCfg.has_key && sel.value === aiCfg.preset ? `saved (${aiCfg.key_hint}), leave empty to keep` : (pr && pr.needs_key ? "paste your API key" : "optional");
+    $("#aiClearKey").hidden = !aiCfg.has_key;
+  };
+  sel.onchange = () => {
+    const pr = presets.find((x) => x.id === sel.value);
+    if (pr) $("#aiBase").value = pr.base_url;
+    if (sel.value !== aiCfg.preset) $("#aiModel").value = "";
+    keyHint();
+  };
+  keyHint();
+  status(aiCfg.configured ? `Ready: ${aiCfg.model}` : "Not set up yet.");
+  const save = async (extra = {}) => {
+    const res = await fetch("/api/ai/settings", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: sel.value, base_url: $("#aiBase").value, model: $("#aiModel").value, api_key: $("#aiKey").value || null, ...extra }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { status((data.problems || ["Couldn't save"])[0], true); return false; }
+    aiCfg = data; $("#aiKey").value = ""; keyHint();
+    status(aiCfg.configured ? `Saved. Ready: ${aiCfg.model}` : "Saved. Add a model (and a key if the provider needs one).");
+    return true;
+  };
+  $("#aiSave").onclick = () => save();
+  $("#aiClearKey").onclick = () => save({ clear_key: true });
+  $("#aiLoadModels").onclick = async () => {
+    if (!(await save())) return;
+    status("Loading models…");
+    try {
+      const res = await fetch("/api/ai/models"); const data = await res.json();
+      if (!res.ok) { status((data.problems || ["Couldn't load models"])[0], true); return; }
+      $("#aiModelList").innerHTML = data.models.map((m) => `<option value="${esc(m)}">`).join("");
+      status(data.models.length ? `${data.models.length} models: pick one in the Model box, then Save.` : "The provider listed no models; type the model name.");
+      $("#aiModel").focus();
+    } catch (e) { status("Couldn't load models", true); }
+  };
+  $("#aiTest").onclick = async () => {
+    if (!(await save())) return;
+    status("Asking your AI…");
+    const r = await aiPost("/api/ai/test");
+    status(r.ok ? `Works. It replied: “${r.reply}”` : r.problems[0], !r.ok);
+  };
+}
+function openSettings(focus) {
   openModal(`
     <button class="icon-btn modal-x" data-close>${ICONS.x}</button>
     <h2>Settings</h2><p class="sub">Personalize your workspace. Everything is stored locally in this repo.</p>
@@ -1808,6 +1987,18 @@ function openSettings() {
           <button class="btn btn-sm" id="importBtn">${ico("upload", "btn-ico")}<span>Import</span></button>
           <input type="file" id="importFile" accept="application/json" hidden>
         </div>
+      </div>
+    </div>
+    <div class="field" id="aiSection"><label>Your AI <span class="hint">an API key or a local model writes materials in one click</span></label>
+      <div class="share-box">With a provider set here, <b>Write with AI</b> appears on jobs, in the Queue and in Q&amp;A. Your CV, preferences and the job go to the provider you pick, so choose one you trust; a local model (Ollama, LM Studio) keeps everything on this computer. The key stays in <code>data/ai.json</code> on this computer and is never exported.
+        <div class="ai-grid">
+          <label>Provider<select class="input" id="aiPreset"><option value="">Choose…</option></select></label>
+          <label>Address<input class="input" id="aiBase" spellcheck="false" autocomplete="off"></label>
+          <label>Model<span class="ai-model-row"><input class="input" id="aiModel" list="aiModelList" spellcheck="false" autocomplete="off" placeholder="type or load the list"><button type="button" class="btn btn-sm" id="aiLoadModels">Load models</button></span><datalist id="aiModelList"></datalist></label>
+          <label id="aiKeyRow">API key<input class="input" id="aiKey" type="password" spellcheck="false" autocomplete="off"></label>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:11px;flex-wrap:wrap"><button class="btn btn-sm btn-primary" id="aiSave">Save</button><button class="btn btn-sm" id="aiTest">Test</button><button class="btn btn-sm btn-ghost" id="aiClearKey" hidden>Remove key</button></div>
+        <div class="hint" id="aiStatus" role="status" style="margin-top:8px"></div>
       </div>
     </div>
     <div class="field"><label>Browser companion <span class="hint">optional extension</span></label>
@@ -1834,6 +2025,8 @@ function openSettings() {
     try { const r = await api("/api/companion/token", { method: "POST" }); $("#compToken").value = r.token; toast("New token: paste it into the extension", "info"); }
     catch (e) { toast("Couldn't make a new token", "err"); }
   };
+  wireAiSettings();
+  if (focus === "ai") $("#aiSection").scrollIntoView({ block: "start" });
   $("#reonboardBtn").onclick = async () => { closeModal(); let st = {}; try { st = await api("/api/onboarding"); } catch (e) {} openOnboarding(st); };
   $$("#setTheme [data-t]").forEach((b) => (b.onclick = () => { $$("#setTheme [data-t]").forEach((x) => x.classList.toggle("on", x === b)); applyTheme(b.dataset.t); }));
   $("#saveSet").onclick = async () => {
@@ -1883,11 +2076,9 @@ function openOnboarding(st) {
     <h2>Welcome to job cache</h2>
     <p class="sub">Tell it about you. Your CV and answers stay on your machine; nothing is committed to the repo.</p>
     <div class="field"><label>Your name</label><input class="input" id="obName" placeholder="Alex Rivera"></div>
-    <div class="field"><label>Your CV <span class="hint">paste markdown, or upload a .md / .txt file</span></label>
+    <div class="field"><label>Your CV <span class="hint">upload your PDF, or paste the text</span></label>
       <textarea class="input" id="obCv" style="min-height:150px" placeholder="# Your Name&#10;## Skills&#10;..."></textarea>
-      <div style="margin-top:7px"><input type="file" id="obCvFile" accept=".md,.txt,text/markdown,text/plain" hidden>
-        <button class="btn btn-ghost btn-sm" id="obCvUpload">${ico("upload", "btn-ico")}<span>Upload a file</span></button>
-        <span class="hint" id="obCvName" style="margin-left:8px"></span></div>
+      ${cvFileControls("obCv")}
     </div>
     <div class="field"><label>Where do you want to work?</label><div class="ob-chips" id="ob-cities">${chips("cities", OB_CITIES())}</div>
       <div class="ob-add"><input class="input" id="ob-cities-add" placeholder="Add another city…"><button type="button" class="btn btn-ghost btn-sm" id="ob-cities-addBtn">Add</button></div>
@@ -1936,8 +2127,7 @@ function openOnboarding(st) {
     $(`${sel}-addBtn`).onclick = addTag;
     input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addTag(); } };
   });
-  $("#obCvUpload").onclick = () => $("#obCvFile").click();
-  $("#obCvFile").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; $("#obCv").value = await f.text(); $("#obCvName").textContent = f.name; };
+  wireCvFile("obCv", "obCv");
   $("#obSave").onclick = async () => {
     const picked = (g) => $$(`.ob-chip.on[data-group="${g}"]`).map((x) => x.dataset.val);
     const body = {
@@ -1964,9 +2154,17 @@ async function openPrefsStep() {
       <li><b>Any chat AI</b> (ChatGPT, Gemini, Claude, a local model): copy the prompt, paste it in, then paste the reply below.</li>
       <li><b>Neither for now:</b> skip. A neutral default voice is used until you add one in Profile.</li>
     </ol>
-    <div class="ai-actions"><button class="btn btn-sm" id="obPromptCopy">${ico("copy", "btn-ico")}<span>Copy prompt</span></button></div>
+    <div class="ai-actions">${aiCfg.configured ? `<button class="btn btn-primary btn-sm" id="obAiWrite">${ico("sparkle", "btn-ico")}<span class="ai-lbl">Write it with my AI</span></button>` : ""}<button class="btn btn-sm" id="obPromptCopy">${ico("copy", "btn-ico")}<span>Copy prompt</span></button></div>
+    <div class="ai-problems" id="obAiProblems" hidden></div>
     <textarea class="input ai-box" id="obPrefsBox" style="min-height:160px" placeholder="Paste the AI's reply (your preferences.md) here"></textarea>
     <div class="modal-actions"><button class="btn btn-ghost" data-close>Skip</button><button class="btn btn-primary" id="obPrefsSave">Save preferences</button></div>`);
+  if ($("#obAiWrite")) $("#obAiWrite").onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true; $(".ai-lbl", b).textContent = "Writing…";
+    const r = await aiPost("/api/onboarding/ai-write");
+    if (r.ok) { closeModal(); toast("Preferences written: review them in Profile", "ok"); return; }
+    b.disabled = false; $(".ai-lbl", b).textContent = "Write it with my AI";
+    $("#obAiProblems").hidden = false; $("#obAiProblems").innerHTML = aiProblemsHtml(r.problems);
+  };
   $("#obPromptCopy").onclick = async (e) => {
     const btn = e.currentTarget;
     try { const r = await api("/api/onboarding/ai-prompt"); copyText(r.prompt, btn); } catch (err) { toast("Couldn't build the prompt", "err"); }
@@ -2195,6 +2393,7 @@ $("#sidebarToggleBtn").innerHTML = ico("sidebar"); $("#sidebarToggleBtn").onclic
   try {
     try { applyTheme(localStorage.getItem("jc-theme") || localStorage.getItem("jh-theme") || "dark"); } catch (e) { document.documentElement.dataset.theme = "dark"; }
     try { config = await api("/api/config"); } catch (e) {}
+    await loadAiCfg();
     await loadCatalog();
     $("#cmdTrigger kbd").textContent = MOD + "K";
     // Static markup (index.html) marks icons with data-ico; fill them in, or the

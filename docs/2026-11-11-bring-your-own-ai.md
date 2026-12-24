@@ -195,6 +195,10 @@ and not a deliberate phone feature. Proposal:
 
 ### 3. API key or local model
 
+**Status: built** (Settings → Your AI; `backend/ai_engine.py`). It reuses the chat route's
+prompt and reply checks, retries once on a malformed reply, and writes the queue one job at a
+time in the background.
+
 **For:** people with an API key, or a model running locally. **Key:** theirs, stored
 locally. **Effort:** medium.
 

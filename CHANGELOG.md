@@ -14,8 +14,10 @@ The first public release.
   Himalayas and RemoteOK) for any profession and region you choose.
 - Ranks them against the skills in your own CV and learns your taste from what you star,
   queue and dismiss.
-- Helps you apply with whichever AI you use: an agent that reads files, or any chat app
-  through Copy prompt / Paste reply. No API key or subscription required.
+- Helps you apply with whichever AI you use: your own API key or a local model built in
+  (Write with AI: OpenAI, Anthropic, Gemini, Mistral, OpenRouter, Groq, Ollama, LM Studio),
+  an agent that reads files, or any chat app through Copy prompt / Paste reply. No
+  subscription required.
 - Tracks applications (Applied, Interviewing, Offers, Closed) with CSV export, and an
   optional browser companion that marks a job applied when you submit.
 - Runs on Windows, macOS and Linux with one launcher per system.

@@ -54,6 +54,7 @@ _HOST_RE = re.compile(r"^(?:\[([0-9a-f:.]+)\]|([^\[\]:@\s,]+))(?::\d{1,5})?$")
 
 MAX_BODY = 1_000_000          # every JSON body but an import
 MAX_IMPORT_BODY = 50_000_000  # a full export: jobs, history, letters
+MAX_PDF_BODY = 10_000_000     # a CV uploaded as a PDF
 
 
 def body_limit(method: str, path: str, content_length: Optional[str]) -> Optional[Tuple[int, str]]:
@@ -64,7 +65,8 @@ def body_limit(method: str, path: str, content_length: Optional[str]) -> Optiona
         return None
     if not (content_length or "").isdigit():
         return (411, "A request body needs a Content-Length.")
-    if int(content_length) > (MAX_IMPORT_BODY if path == "/api/import" else MAX_BODY):
+    limit = {"/api/import": MAX_IMPORT_BODY, "/api/cv/extract": MAX_PDF_BODY}.get(path, MAX_BODY)
+    if int(content_length) > limit:
         return (413, "That request is too large.")
     return None
 

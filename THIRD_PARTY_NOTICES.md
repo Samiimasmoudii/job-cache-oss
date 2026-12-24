@@ -34,7 +34,8 @@ SOFTWARE.
 
 ## Python dependencies (installed, not bundled)
 
-Pinned in `requirements.txt`: FastAPI (MIT), Uvicorn (BSD-3-Clause), PyYAML (MIT), and
+Pinned in `requirements.txt`: FastAPI (MIT), Uvicorn (BSD-3-Clause), PyYAML (MIT), pypdf
+(BSD-3-Clause, reads CV PDFs), and
 their dependencies. They're downloaded into `.venv` at install time, not shipped here.
 
 ## Job data
